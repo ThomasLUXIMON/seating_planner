@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Plan de Classe — Symbolic AI Seating Planner</title>
+  <meta name="description" content="Classroom seating plan optimizer using Symbolic AI (constraint satisfaction + rule-based scoring)." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏫</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">🏫</span>
+      <div>
+        <h1 data-i18n="appTitle">Plan de Classe</h1>
+        <p data-i18n="appSubtitle">Optimiseur par IA symbolique</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button class="score-pill" id="scorePill" type="button" data-i18n-title="howScore">
+        <span class="score-label" data-i18n="score">Score</span>
+        <span class="score-value" id="scoreValue">–</span>
+        <span class="score-help">?</span>
+      </button>
+      <div class="btn-group">
+        <button class="icon-btn" id="undoBtn" type="button" data-i18n-title="undo" disabled>↶</button>
+        <button class="icon-btn" id="redoBtn" type="button" data-i18n-title="redo" disabled>↷</button>
+      </div>
+      <div class="lang-switch" role="group" aria-label="Language">
+        <button type="button" data-lang="fr">FR</button>
+        <button type="button" data-lang="en">EN</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="layout">
+    <!-- ================= SIDEBAR ================= -->
+    <aside class="sidebar">
+      <nav class="tabs" role="tablist">
+        <button role="tab" data-tab="students" class="active" data-i18n="tabStudents">Élèves</button>
+        <button role="tab" data-tab="room" data-i18n="tabRoom">Salle</button>
+        <button role="tab" data-tab="class" data-i18n="tabClass">Classe</button>
+      </nav>
+
+      <!-- Students tab -->
+      <section class="tab-panel active" data-panel="students">
+        <form id="addForm" class="card add-form" autocomplete="off">
+          <h3 data-i18n="addStudent">Ajouter un élève</h3>
+          <input id="newName" type="text" maxlength="30" data-i18n-ph="firstName" required />
+          <div class="level-picker" id="newLevel" role="radiogroup"></div>
+          <div class="row">
+            <button class="btn primary" type="submit" data-i18n="add">Ajouter</button>
+            <button class="btn ghost" type="button" id="bulkBtn" data-i18n="pasteList">Coller une liste…</button>
+          </div>
+        </form>
+
+        <div class="card">
+          <div class="list-head">
+            <h3><span data-i18n="classList">Liste de la classe</span> <span class="count" id="studentCount">0</span></h3>
+          </div>
+          <div class="dist-bar" id="distBar"></div>
+          <ul class="student-list" id="studentList"></ul>
+        </div>
+      </section>
+
+      <!-- Room tab -->
+      <section class="tab-panel" data-panel="room">
+        <div class="card">
+          <div class="size-row">
+            <label><span data-i18n="rows">Rangées</span><input id="rowsInput" type="number" min="1" max="15" /></label>
+            <span class="times">×</span>
+            <label><span data-i18n="cols">Colonnes</span><input id="colsInput" type="number" min="1" max="15" /></label>
+            <button class="btn" id="applySize" type="button" data-i18n="applySize">Appliquer</button>
+          </div>
+          <p class="hint" data-i18n="roomHint"></p>
+        </div>
+        <div class="card">
+          <h3 data-i18n="roomPresets">Dispositions rapides</h3>
+          <div class="preset-grid">
+            <button class="preset" data-preset="full" type="button"><span class="pv pv-full"></span><span data-i18n="presetFull"></span></button>
+            <button class="preset" data-preset="pairs" type="button"><span class="pv pv-pairs"></span><span data-i18n="presetPairs"></span></button>
+            <button class="preset" data-preset="triples" type="button"><span class="pv pv-triples"></span><span data-i18n="presetTriples"></span></button>
+            <button class="preset" data-preset="u" type="button"><span class="pv pv-u"></span><span data-i18n="presetU"></span></button>
+          </div>
+        </div>
+        <div class="card">
+          <h3 data-i18n="options">Options</h3>
+          <label class="check"><input type="checkbox" id="optDiagonal" /> <span data-i18n="optDiagonal"></span></label>
+          <label class="check"><input type="checkbox" id="optFront" /> <span data-i18n="optFront"></span></label>
+        </div>
+      </section>
+
+      <!-- Class tab -->
+      <section class="tab-panel" data-panel="class">
+        <div class="card">
+          <label class="field"><span data-i18n="className">Nom de la classe</span>
+            <input id="className" type="text" maxlength="40" data-i18n-ph="classNamePh" />
+          </label>
+          <button class="btn primary block" id="saveClass" type="button">💾 <span data-i18n="save">Enregistrer</span></button>
+        </div>
+        <div class="card">
+          <h3 data-i18n="savedClasses">Classes enregistrées</h3>
+          <select id="savedSelect"></select>
+          <div class="row">
+            <button class="btn" id="loadClass" type="button" data-i18n="load">Charger</button>
+            <button class="btn danger-ghost" id="deleteClass" type="button" data-i18n="delete">Supprimer</button>
+          </div>
+          <div class="row">
+            <button class="btn ghost" id="exportBtn" type="button" data-i18n="exportJson"></button>
+            <label class="btn ghost file-btn"><span data-i18n="importJson"></span><input type="file" id="importFile" accept=".json,application/json" hidden /></label>
+          </div>
+          <p class="hint" data-i18n="shareHint"></p>
+          <button class="btn danger-ghost block" id="newClass" type="button">✨ <span data-i18n="newClass"></span></button>
+        </div>
+        <div class="card">
+          <h3 data-i18n="testClass">Classe test</h3>
+          <label class="field inline"><span data-i18n="nbStudents">Nombre d'élèves</span>
+            <input id="testCount" type="number" min="2" max="120" value="24" />
+          </label>
+          <label class="field"><span><span data-i18n="shareDisruptive"></span> : <b id="testMixVal">25%</b></span>
+            <input id="testMix" type="range" min="0" max="80" step="5" value="25" />
+          </label>
+          <button class="btn block" id="fillTest" type="button">🎲 <span data-i18n="fillTest"></span></button>
+        </div>
+        <div class="card">
+          <h3 data-i18n="scenarios">Scénarios</h3>
+          <div class="scenario-list">
+            <button class="btn ghost" data-scenario="standard" type="button">✅ <span data-i18n="scenStandard"></span></button>
+            <button class="btn ghost" data-scenario="tight" type="button">⚠️ <span data-i18n="scenTight"></span></button>
+            <button class="btn ghost" data-scenario="impossible" type="button">⛔ <span data-i18n="scenImpossible"></span></button>
+          </div>
+        </div>
+      </section>
+    </aside>
+
+    <!-- ================= MAIN ================= -->
+    <main class="main">
+      <div class="toolbar">
+        <button class="btn generate" id="generateBtn" type="button">🧠 <span data-i18n="generate">Générer le plan optimisé</span></button>
+        <button class="btn" id="clearSeats" type="button" data-i18n="clearSeats">Vider les places</button>
+        <button class="btn" id="printBtn" type="button">🖨️ <span data-i18n="print">Imprimer</span></button>
+      </div>
+
+      <div class="status-banner" id="statusBanner" hidden></div>
+
+      <div class="selection-bar" id="selectionBar" hidden>
+        <div class="sel-who">
+          <span class="sel-dot" id="selDot"></span>
+          <input id="selName" class="sel-name" type="text" maxlength="30" />
+        </div>
+        <div class="level-picker compact" id="selLevel" role="radiogroup"></div>
+        <div class="sel-actions">
+          <button class="btn small" id="selLock" type="button"></button>
+          <button class="btn small" id="selBench" type="button" data-i18n="toBench"></button>
+          <button class="btn small" id="selUnseat" type="button" data-i18n="unseat"></button>
+          <button class="icon-btn small" id="selClose" type="button" aria-label="close">✕</button>
+        </div>
+        <p class="sel-help" data-i18n="selHelp"></p>
+      </div>
+
+      <section class="room-card" id="roomCard">
+        <div class="print-header" id="printHeader"></div>
+        <div class="room-scroll">
+          <div class="room">
+            <div class="desk">👩‍🏫 <span data-i18n="desk">Bureau du professeur</span></div>
+            <div class="grid-wrap" id="gridWrap">
+              <div class="grid" id="grid"></div>
+              <svg class="conflict-layer" id="conflictLayer"></svg>
+            </div>
+          </div>
+        </div>
+        <div class="legend">
+          <span class="lg"><i class="sw l1"></i>1 <span data-i18n="lvl1"></span></span>
+          <span class="lg"><i class="sw l2"></i>2 <span data-i18n="lvl2"></span></span>
+          <span class="lg"><i class="sw l3"></i>3 <span data-i18n="lvl3"></span></span>
+          <span class="lg"><i class="sw l4"></i>4 <span data-i18n="lvl4"></span></span>
+          <span class="lg"><i class="line red"></i><span data-i18n="lgContact"></span></span>
+          <span class="lg"><i class="line orange"></i><span data-i18n="lgGap"></span></span>
+          <span class="lg">🔒 <span data-i18n="lgLocked"></span></span>
+        </div>
+      </section>
+
+      <section class="trays">
+        <div class="tray" data-tray="pool" id="poolTray">
+          <div class="tray-head"><h3>🪑 <span data-i18n="toPlace">À placer</span> <span class="count" id="poolCount">0</span></h3></div>
+          <p class="hint" data-i18n="toPlaceHint"></p>
+          <div class="chips" id="poolChips"></div>
+        </div>
+        <div class="tray bench" data-tray="bench" id="benchTray">
+          <div class="tray-head"><h3>🧊 <span data-i18n="bench">SAS</span> <span class="count" id="benchCount">0</span></h3></div>
+          <p class="hint" data-i18n="benchHint"></p>
+          <div class="chips" id="benchChips"></div>
+        </div>
+      </section>
+
+      <section class="analysis">
+        <div class="card">
+          <h3 data-i18n="explainTitle">Explication du score</h3>
+          <div class="breakdown" id="breakdown"></div>
+          <ul class="violations" id="violations"></ul>
+        </div>
+        <div class="card">
+          <h3 data-i18n="traceTitle">Raisonnement</h3>
+          <div class="stats" id="traceStats"></div>
+          <ol class="trace" id="trace"></ol>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Score explanation dialog -->
+  <dialog id="scoreDialog" class="dialog">
+    <form method="dialog">
+      <h2>🧠 <span data-i18n="scoreTitle"></span></h2>
+      <p data-i18n="scoreIntro"></p>
+      <ul class="rules">
+        <li class="r1">🔴 <span data-i18n="scoreR1"></span></li>
+        <li class="r2">🟠 <span data-i18n="scoreR2"></span></li>
+        <li class="r3">🧊 <span data-i18n="scoreR3"></span></li>
+      </ul>
+      <p class="hint" data-i18n="scoreNote"></p>
+      <h3 data-i18n="scoreHowTitle"></h3>
+      <p data-i18n="scoreHow"></p>
+      <div class="dialog-actions"><button class="btn primary" data-i18n="close">Fermer</button></div>
+    </form>
+  </dialog>
+
+  <!-- Bulk import dialog -->
+  <dialog id="bulkDialog" class="dialog">
+    <form method="dialog" id="bulkForm">
+      <h2 data-i18n="bulkTitle"></h2>
+      <p class="hint" data-i18n="bulkHelp"></p>
+      <textarea id="bulkText" rows="10" placeholder="Lina, 4&#10;Paul, 1&#10;Emma"></textarea>
+      <div class="dialog-actions">
+        <button class="btn ghost" value="cancel" data-i18n="cancel">Annuler</button>
+        <button class="btn primary" value="ok" data-i18n="bulkAdd">Ajouter</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
+  <script src="js/i18n.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
