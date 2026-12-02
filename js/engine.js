@@ -8,6 +8,8 @@
  *     - Rules   : R1  contact(a,b) ∧ level(a)≥3 ∧ level(b)≥3            ⇒ +100 (catastrophe)
  *                 R2  gap(a,m,b) ∧ level(a)=4 ∧ level(b)=4 ∧ occupied(m) ⇒ +15  (risky)
  *                 R3  student on the bench (SAS)                       ⇒ ignored
+ *                 R4  apart(a,b) ∧ contact(a,b)                        ⇒ +100 (teacher's rule:
+ *                     "these two students must be separated", any level)
  *
  *  2. REASONING / SEARCH
  *     - Phase 1 : Constraint Satisfaction (backtracking + forward checking,
@@ -30,8 +32,23 @@
   const RULES = {
     contact: { id: 'R1', points: 100 },
     gap: { id: 'R2', points: 15 },
+    apart: { id: 'R4', points: 100 },
   };
   const isDisruptive = (s) => !!s && s.level >= 3;
+
+  /** Teacher rule "keep apart": list of [idA, idB] -> Map id -> Set(ids). */
+  function makeApart(pairs) {
+    const m = new Map();
+    (pairs || []).forEach(([a, b]) => {
+      if (!a || !b || a === b) return;
+      if (!m.has(a)) m.set(a, new Set());
+      if (!m.has(b)) m.set(b, new Set());
+      m.get(a).add(b);
+      m.get(b).add(a);
+    });
+    return m;
+  }
+  const mustApart = (apart, a, b) => !!(apart && a && b && apart.has(a.id) && apart.get(a.id).has(b.id));
 
   /* ---------- deterministic RNG (so tests are reproducible) ---------- */
   function mulberry32(seed) {
@@ -97,9 +114,19 @@
   function evaluate(topo, occupant) {
     const violations = [];
     let score = 0;
-    const counts = { contact: 0, gap: 0 };
+    const counts = { contact: 0, gap: 0, apart: 0 };
+    const apart = topo.apart;
     for (let i = 0; i < occupant.length; i++) {
       const s = occupant[i];
+      if (s && apart && apart.has(s.id)) {
+        for (const j of topo.neighbors[i]) {
+          if (j > i && mustApart(apart, s, occupant[j])) {
+            violations.push({ rule: 'apart', a: i, b: j, points: RULES.apart.points });
+            score += RULES.apart.points;
+            counts.apart++;
+          }
+        }
+      }
       if (!isDisruptive(s)) continue;
       for (const j of topo.neighbors[i]) {
         if (j <= i) continue;
@@ -128,8 +155,13 @@
   /** Lean version used inside local search (no allocation). */
   function quickScore(topo, occ) {
     let score = 0;
+    const apart = topo.apart;
     for (let i = 0; i < occ.length; i++) {
       const s = occ[i];
+      if (s && apart && apart.has(s.id)) {
+        const nb = topo.neighbors[i];
+        for (let x = 0; x < nb.length; x++) if (nb[x] > i && mustApart(apart, s, occ[nb[x]])) score += 100;
+      }
       if (!s || s.level < 3) continue;
       const nb = topo.neighbors[i];
       for (let x = 0; x < nb.length; x++) {
@@ -153,16 +185,16 @@
     const cols = topo.cols;
 
     // Initial domains, already pruned by locked (fixed) disruptive students.
-    const blockedAll = new Set();
-    const blocked4 = new Set();
-    occupant.forEach((s, cell) => {
-      if (!isDisruptive(s)) return;
-      topo.neighbors[cell].forEach((j) => blockedAll.add(j));
-      if (strict && s.level === 4) topo.gaps[cell].forEach((g) => blocked4.add(g.other));
+    const apart = topo.apart;
+    const domains = vars.map((v) => {
+      const blocked = new Set();
+      occupant.forEach((s, cell) => {
+        if (!s) return;
+        if ((isDisruptive(s) && isDisruptive(v)) || mustApart(apart, v, s)) topo.neighbors[cell].forEach((j) => blocked.add(j));
+        if (strict && s.level === 4 && v.level === 4) topo.gaps[cell].forEach((g) => blocked.add(g.other));
+      });
+      return new Set(freeSeats.filter((c) => !blocked.has(c)));
     });
-    const domains = vars.map((v) =>
-      new Set(freeSeats.filter((c) => !blockedAll.has(c) && !(v.level === 4 && blocked4.has(c))))
-    );
 
     // Least-constraining-value: seats with fewer neighbours remove fewer options.
     const order = shuffle(freeSeats.slice(), rng);
@@ -177,13 +209,14 @@
 
     function forward(vi, cell, doms) {
       const v = vars[vi];
-      const removeAll = new Set([cell, ...topo.neighbors[cell]]);
+      const nb = topo.neighbors[cell];
       const remove4 = strict && v.level === 4 ? topo.gaps[cell].map((g) => g.other) : [];
       const next = doms.slice();
       for (let u = 0; u < vars.length; u++) {
         if (u === vi || assignment[u] !== -1) continue;
         const d = new Set(doms[u]);
-        removeAll.forEach((c) => d.delete(c));
+        // propagate R1 (both at risk) and R4 (teacher's "keep apart" rule)
+        if ((isDisruptive(v) && isDisruptive(vars[u])) || mustApart(apart, v, vars[u])) nb.forEach((c) => d.delete(c));
         if (vars[u].level === 4) remove4.forEach((c) => d.delete(c));
         // capacity rule: other students can never take this very seat
         d.delete(cell);
@@ -281,6 +314,7 @@
     const nodeLimit = input.nodeLimit || 40000;
     const iterations = input.iterations || 25000;
     const topo = buildTopology(input.rows, input.cols, input.active, !!input.diagonal);
+    topo.apart = makeApart(input.apart);
     const TRACE_MAX = input.traceLimit || 1500;
     const trace = [];
     trace.omitted = 0;
@@ -307,9 +341,12 @@
       toPlace = toPlace.slice(0, freeSeats.length);
       trace.push({ t: 'capacity', missing: unplaced.length });
     }
-    const vars = toPlace.filter(isDisruptive);
-    const calm = toPlace.filter((s) => !isDisruptive(s));
-    trace.push({ t: 'kb', seats: freeSeats.length, disruptive: vars.length, calm: calm.length, locked: (input.locked || []).length });
+    // CSP variables: at-risk students + every student concerned by a "keep apart" rule
+    const inRule = (s) => isDisruptive(s) || topo.apart.has(s.id);
+    const vars = toPlace.filter(inRule);
+    const calm = toPlace.filter((s) => !inRule(s));
+    const nRules = [...topo.apart.values()].reduce((a, set) => a + set.size, 0) / 2;
+    trace.push({ t: 'kb', seats: freeSeats.length, disruptive: toPlace.filter(isDisruptive).length, calm: toPlace.length - toPlace.filter(isDisruptive).length, locked: (input.locked || []).length, rules: nRules });
 
     let status = 'best';
     let proof = null;
@@ -385,5 +422,5 @@
     };
   }
 
-  return { RULES, buildTopology, evaluate, quickScore, plan, mulberry32 };
+  return { RULES, buildTopology, makeApart, evaluate, quickScore, plan, mulberry32 };
 });

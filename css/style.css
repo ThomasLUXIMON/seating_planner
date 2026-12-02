@@ -227,6 +227,7 @@ input[type=range] { width: 100%; accent-color: var(--board); }
 .conflict-layer line { stroke-linecap: round; opacity: .85; }
 .conflict-layer line.contact { stroke: var(--l4); stroke-width: 7; }
 .conflict-layer line.gap { stroke: var(--l3); stroke-width: 5; stroke-dasharray: 3 6; }
+.conflict-layer line.apart { stroke: #7b4fd6; stroke-width: 7; }
 .conflict-layer line.focus { stroke-width: 8; opacity: 1; }
 
 .cell {
@@ -255,6 +256,7 @@ input[type=range] { width: 100%; accent-color: var(--board); }
 .cell.l3 { background: var(--l3-bg); border-color: var(--l3); color: var(--l3-ink); } .cell.l3 .lv { background: var(--l3); }
 .cell.l4 { background: var(--l4-bg); border-color: var(--l4); color: var(--l4-ink); } .cell.l4 .lv { background: var(--l4); }
 .cell.hit-contact { box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--l4); animation: pulse 1.6s ease-in-out infinite; }
+.cell.hit-apart { box-shadow: 0 0 0 3px #fff, 0 0 0 6px #7b4fd6; }
 .cell.hit-gap { box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--l3); }
 .cell.sel { outline: 3px solid var(--ink); outline-offset: 3px; transform: translateY(-2px); }
 .cell.focus { outline: 3px solid var(--accent); outline-offset: 3px; }
@@ -269,6 +271,7 @@ input[type=range] { width: 100%; accent-color: var(--board); }
 .sw.l1 { background: var(--l1); } .sw.l2 { background: var(--l2); } .sw.l3 { background: var(--l3); } .sw.l4 { background: var(--l4); }
 .line { width: 22px; height: 0; border-top: 4px solid var(--l4); display: inline-block; }
 .line.orange { border-top: 3px dotted var(--l3); }
+.line.purple { border-top-color: #7b4fd6; }
 .print-header { display: none; }
 
 /* ============ Trays ============ */
@@ -298,6 +301,8 @@ input[type=range] { width: 100%; accent-color: var(--board); }
 .violations li { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 10px; font-size: 14px; }
 .violations li.contact { background: #fdf0f0; }
 .violations li.gap { background: #fff5ea; }
+.violations li.apart { background: #f3eefc; }
+.violations .apart .pts { color: #7b4fd6; }
 .violations li.ok { display: block; background: #e9f6ee; color: #14542e; }
 .violations li.muted { display: block; }
 .violations li[data-v] { cursor: help; }
@@ -331,6 +336,7 @@ input[type=range] { width: 100%; accent-color: var(--board); }
 .dialog p { color: var(--ink-2); }
 .rules { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .rules li { padding: 10px 12px; border-radius: 10px; }
+.rules .r4 { background: #f3eefc; }
 .rules .r1 { background: #fdf0f0; } .rules .r2 { background: #fff5ea; } .rules .r3 { background: #eef2f4; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 
@@ -370,3 +376,20 @@ input[type=range] { width: 100%; accent-color: var(--board); }
   .cell.hit-contact { animation: none; }
   .desk, .sw, .conflict-layer { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* ============ Keep-apart rules ============ */
+.hint.top { margin: -4px 0 10px; }
+.apart-form { display: grid; grid-template-columns: 1fr auto 1fr 44px; gap: 6px; align-items: center; }
+.apart-form select { padding: 8px 8px; font-size: 14px; }
+.apart-sym { color: #7b4fd6; font-weight: 700; }
+.apart-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.apart-list li { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 10px; border-radius: 10px; background: #f3eefc; font-weight: 700; font-size: 14px; color: #4a2c96; }
+.apart-list li .vs { color: #7b4fd6; }
+.apart-list li .del { margin-left: auto; }
+.apart-list li.ok { background: #f3eefc; }
+.apart-list li.broken { background: #fdecec; color: #8c1717; }
+.apart-list li.empty { background: transparent; color: var(--ink-3); font-weight: 400; padding-left: 0; }
+.apart-mark { font-size: 11px; margin-left: 2px; }
+.cell.filled .apart-mark { position: absolute; bottom: 3px; left: 10px; font-size: 10px; opacity: .8; }
+.sel-apart { width: auto !important; padding: 6px 8px !important; font-size: 13px; background: rgba(255,255,255,.1) !important; border-color: rgba(255,255,255,.2) !important; color: #fff; }
+.sel-apart option { color: var(--ink); }

@@ -25,6 +25,7 @@
     seat: new Array(40).fill(null), // cell -> student id
     bench: [], // student ids on the SAS
     students: [], // {id, name, level, locked}
+    apart: [], // teacher rules: [[idA, idB], ...] -> never side by side
     settings: { diagonal: true, frontPref: false },
   });
 
@@ -42,6 +43,9 @@
   const seatLabel = (i) => `R${Math.floor(i / state.cols) + 1}·C${(i % state.cols) + 1}`;
   const nameOf = (id) => (byId(id) ? byId(id).name : '?');
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  const apartOf = (id) => state.apart.filter((p) => p.includes(id)).map((p) => (p[0] === id ? p[1] : p[0]));
+  const hasApart = (a, b) => state.apart.some((p) => (p[0] === a && p[1] === b) || (p[0] === b && p[1] === a));
 
   function locationOf(id) {
     const i = seatOf(id);
@@ -73,8 +77,13 @@
       return v && ids.has(v) && active[i] ? v : null;
     });
     const bench = (Array.isArray(s.bench) ? s.bench : []).filter((id) => ids.has(id) && !seat.includes(id));
+    const apart = [];
+    (Array.isArray(s.apart) ? s.apart : []).forEach((p) => {
+      if (!Array.isArray(p) || p.length !== 2 || p[0] === p[1] || !ids.has(p[0]) || !ids.has(p[1])) return;
+      if (!apart.some((q) => (q[0] === p[0] && q[1] === p[1]) || (q[0] === p[1] && q[1] === p[0]))) apart.push([p[0], p[1]]);
+    });
     return {
-      name: String(s.name || '').slice(0, 40), rows, cols, active, seat, bench, students,
+      name: String(s.name || '').slice(0, 40), rows, cols, active, seat, bench, students, apart,
       settings: { diagonal: s.settings ? s.settings.diagonal !== false : true, frontPref: !!(s.settings && s.settings.frontPref) },
     };
   }
@@ -218,6 +227,10 @@
     s.seat = new Array(n).fill(null);
     if (kind === 'standard') for (let i = 0; i < n; i++) s.active[i] = (i % s.cols) % 3 !== 2; // desks of 2 + aisles
     s.students = makeClass(levels.sort(() => Math.random() - 0.5));
+    if (kind === 'standard') {
+      const calm = s.students.filter((x) => x.level <= 2);
+      s.apart = [[calm[0].id, calm[1].id]]; // demo: two calm friends who chat together
+    }
     return s;
   }
 
@@ -230,6 +243,7 @@
   }
   function currentEvaluation() {
     const topo = E.buildTopology(state.rows, state.cols, state.active, state.settings.diagonal);
+    topo.apart = E.makeApart(state.apart);
     return E.evaluate(topo, occupants());
   }
 
@@ -247,6 +261,7 @@
       diagonal: state.settings.diagonal,
       frontPref: state.settings.frontPref,
       students: toPlace.map((s) => ({ id: s.id, name: s.name, level: s.level })),
+      apart: state.apart,
       locked: lockedStudents.map((s) => ({ cell: seatOf(s.id), student: { id: s.id, name: s.name, level: s.level } })),
     });
     commit(() => { state.seat = res.placement; }, { keepRun: true });
@@ -263,6 +278,7 @@
     I.apply();
     renderTopbar();
     renderStudents();
+    renderApart();
     renderRoomInputs();
     renderGrid();
     renderTrays();
@@ -325,12 +341,28 @@
           <select class="lvl-sel l${s.level}" data-focus-key="l-${s.id}" aria-label="${esc(t('level'))}">
             ${[1, 2, 3, 4].map((l) => `<option value="${l}" ${l === s.level ? 'selected' : ''}>${l} · ${esc(t('lvl' + l))}</option>`).join('')}
           </select>
-          <span class="where w-${loc.type}">${s.locked ? '🔒 ' : ''}${esc(where)}</span>
+          <span class="where w-${loc.type}">${s.locked ? '🔒 ' : ''}${apartOf(s.id).length ? `<span class="apart-mark" title="${esc(t('apartMark', { names: apartOf(s.id).map(nameOf).join(', ') }))}">🚫</span> ` : ''}${esc(where)}</span>
           <button type="button" class="del" title="${esc(t('removeStudent'))}">✕</button>
         </li>`;
       })
       .join('');
     if (focused) { const el = list.querySelector(`[data-focus-key="${focused}"]`); if (el) el.focus(); }
+  }
+
+  function renderApart() {
+    const opts = `<option value="">${esc(t('apartChoose'))}</option>` +
+      state.students.slice().sort((a, b) => a.name.localeCompare(b.name)).map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+    ['#apartA', '#apartB'].forEach((sel) => {
+      const el = $(sel), prev = el.value;
+      el.innerHTML = opts;
+      if (byId(prev)) el.value = prev;
+    });
+    const broken = new Set(evalCache.violations.filter((v) => v.rule === 'apart').map((v) => [state.seat[v.a], state.seat[v.b]].sort().join('|')));
+    $('#apartList').innerHTML = state.apart.length
+      ? state.apart.map((p, k) => `<li class="${broken.has(p.slice().sort().join('|')) ? 'broken' : 'ok'}">
+          <span>${esc(nameOf(p[0]))}</span><span class="vs">↔</span><span>${esc(nameOf(p[1]))}</span>
+          <button type="button" class="del" data-pair="${k}" title="${esc(t('delete'))}">✕</button></li>`).join('')
+      : `<li class="empty">${esc(t('apartNone'))}</li>`;
   }
 
   function renderRoomInputs() {
@@ -347,7 +379,8 @@
     grid.classList.toggle('has-selection', !!selected);
     const hit = new Map();
     evalCache.violations.forEach((v) => {
-      [v.a, v.b].forEach((c) => hit.set(c, v.rule === 'contact' || hit.get(c) === 'contact' ? 'contact' : 'gap'));
+      const rank = { gap: 1, apart: 2, contact: 3 };
+      [v.a, v.b].forEach((c) => { if (!hit.has(c) || rank[v.rule] > rank[hit.get(c)]) hit.set(c, v.rule); });
     });
     let html = '';
     for (let i = 0; i < state.rows * state.cols; i++) {
@@ -360,7 +393,7 @@
         const s = byId(id);
         const h = hit.get(i);
         html += `<div class="cell seat filled l${s.level} ${selected === id ? 'sel' : ''} ${h ? 'hit-' + h : ''} ${s.locked ? 'locked' : ''}" data-i="${i}" data-sid="${id}" draggable="true" title="${esc(s.name)} · ${t('lvlShort')} ${s.level} · ${seatLabel(i)}">
-          <span class="nm">${esc(s.name)}</span><span class="lv">${s.level}</span>${s.locked ? '<span class="lock">🔒</span>' : ''}</div>`;
+          <span class="nm">${esc(s.name)}</span><span class="lv">${s.level}</span>${s.locked ? '<span class="lock">🔒</span>' : ''}${apartOf(id).length ? `<span class="apart-mark" title="${esc(t('apartMark', { names: apartOf(id).map(nameOf).join(', ') }))}">🚫</span>` : ''}</div>`;
       }
     }
     grid.innerHTML = html;
@@ -410,6 +443,9 @@
     const lockBtn = $('#selLock');
     lockBtn.hidden = loc.type !== 'cell';
     lockBtn.textContent = s.locked ? '🔓 ' + t('unlock') : '🔒 ' + t('lock');
+    const others = state.students.filter((x) => x.id !== s.id && !hasApart(s.id, x.id));
+    $('#selApart').innerHTML = `<option value="">🚫 ${esc(t('apartFrom'))}</option>` + others.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
+    $('#selApart').hidden = !others.length;
     $('#selBench').hidden = loc.type === 'bench';
     $('#selUnseat').hidden = loc.type === 'pool';
   }
@@ -428,6 +464,7 @@
       <div class="terms">
         <span class="term r1">🔴 ${ev.counts.contact} × 100 = <b>${ev.counts.contact * 100}</b></span>
         <span class="term r2">🟠 ${ev.counts.gap} × 15 = <b>${ev.counts.gap * 15}</b></span>
+        <span class="term r4">🚫 ${ev.counts.apart} × 100 = <b>${ev.counts.apart * 100}</b></span>
         <span class="term r3">🧊 ${state.bench.length} ${esc(t('students'))}</span>
       </div>`;
     if (!ev.violations.length) {
@@ -438,9 +475,10 @@
       .map((v, k) => {
         const a = byId(state.seat[v.a]);
         const b = byId(state.seat[v.b]);
-        const txt = v.rule === 'contact'
-          ? t('vContact', { a: `<b>${esc(a.name)}</b>`, b: `<b>${esc(b.name)}</b>`, la: a.level, lb: b.level })
-          : t('vGap', { a: `<b>${esc(a.name)}</b>`, b: `<b>${esc(b.name)}</b>`, m: `<b>${esc(nameOf(state.seat[v.middle]))}</b>` });
+        const A = `<b>${esc(a.name)}</b>`, B = `<b>${esc(b.name)}</b>`;
+        const txt = v.rule === 'contact' ? t('vContact', { a: A, b: B, la: a.level, lb: b.level })
+          : v.rule === 'apart' ? t('vApart', { a: A, b: B })
+          : t('vGap', { a: A, b: B, m: `<b>${esc(nameOf(state.seat[v.middle]))}</b>` });
         return `<li data-v="${k}" class="${v.rule}"><span class="rule">${E.RULES[v.rule].id}</span><span class="txt">${txt}</span><span class="pts">+${v.points}</span></li>`;
       })
       .join('');
@@ -598,7 +636,11 @@
       const id = li.dataset.sid;
       if (e.target.closest('.del')) {
         if (selected === id) selected = null;
-        commit(() => { detach(id); state.students = state.students.filter((s) => s.id !== id); });
+        commit(() => {
+          detach(id);
+          state.students = state.students.filter((s) => s.id !== id);
+          state.apart = state.apart.filter((p) => !p.includes(id));
+        });
         return;
       }
       if (e.target.closest('input, select')) return;
@@ -777,6 +819,7 @@
       lastRun = null;
       commit(() => {
         state.students = makeClass(testLevels(count, mix));
+        state.apart = [];
         state.seat = state.seat.map(() => null);
         state.bench = [];
         ensureCapacity(count);
@@ -788,6 +831,23 @@
       const s = loadScenario(b.dataset.scenario);
       commit(() => { state = s; });
     }));
+
+    // keep-apart rules
+    const addApart = (a, b) => {
+      if (!a || !b || a === b) { toast(t('apartSame'), 'warn'); return false; }
+      if (hasApart(a, b)) { toast(t('apartExists'), 'warn'); return false; }
+      commit(() => state.apart.push([a, b]));
+      toast(t('apartAdded', { a: nameOf(a), b: nameOf(b) }), 'ok');
+      return true;
+    };
+    $('#apartAdd').addEventListener('click', () => {
+      if (addApart($('#apartA').value, $('#apartB').value)) { $('#apartA').value = ''; $('#apartB').value = ''; }
+    });
+    $('#apartList').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-pair]');
+      if (b) commit(() => state.apart.splice(+b.dataset.pair, 1));
+    });
+    $('#selApart').addEventListener('change', (e) => { if (e.target.value) addApart(selected, e.target.value); });
 
     window.addEventListener('resize', () => requestAnimationFrame(drawConflicts));
   }

@@ -59,6 +59,18 @@
         </form>
 
         <div class="card">
+          <h3>🚫 <span data-i18n="apartTitle">À séparer obligatoirement</span></h3>
+          <p class="hint top" data-i18n="apartHint"></p>
+          <div class="apart-form">
+            <select id="apartA" aria-label="A"></select>
+            <span class="apart-sym">↔</span>
+            <select id="apartB" aria-label="B"></select>
+            <button class="btn primary" id="apartAdd" type="button" aria-label="add">+</button>
+          </div>
+          <ul class="apart-list" id="apartList"></ul>
+        </div>
+
+        <div class="card">
           <div class="list-head">
             <h3><span data-i18n="classList">Liste de la classe</span> <span class="count" id="studentCount">0</span></h3>
           </div>
@@ -154,6 +166,7 @@
         </div>
         <div class="level-picker compact" id="selLevel" role="radiogroup"></div>
         <div class="sel-actions">
+          <select class="sel-apart" id="selApart"></select>
           <button class="btn small" id="selLock" type="button"></button>
           <button class="btn small" id="selBench" type="button" data-i18n="toBench"></button>
           <button class="btn small" id="selUnseat" type="button" data-i18n="unseat"></button>
@@ -180,6 +193,7 @@
           <span class="lg"><i class="sw l4"></i>4 <span data-i18n="lvl4"></span></span>
           <span class="lg"><i class="line red"></i><span data-i18n="lgContact"></span></span>
           <span class="lg"><i class="line orange"></i><span data-i18n="lgGap"></span></span>
+          <span class="lg"><i class="line purple"></i><span data-i18n="lgApart"></span></span>
           <span class="lg">🔒 <span data-i18n="lgLocked"></span></span>
         </div>
       </section>
@@ -220,6 +234,7 @@
       <ul class="rules">
         <li class="r1">🔴 <span data-i18n="scoreR1"></span></li>
         <li class="r2">🟠 <span data-i18n="scoreR2"></span></li>
+        <li class="r4">🚫 <span data-i18n="scoreR4"></span></li>
         <li class="r3">🧊 <span data-i18n="scoreR3"></span></li>
       </ul>
       <p class="hint" data-i18n="scoreNote"></p>

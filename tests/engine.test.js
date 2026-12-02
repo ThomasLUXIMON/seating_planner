@@ -74,3 +74,28 @@ test('More students than seats -> overflow reported, nobody lost', () => {
   assert.equal(r.placement.filter(Boolean).length + r.unplaced.length, 6);
   assert.ok(r.placement.includes('s5'), 'disruptive students are seated first');
 });
+
+test('R4: two students the teacher wants apart cost +100 when they touch (any level)', () => {
+  const topo = E.buildTopology(1, 3, grid(1, 3), true);
+  topo.apart = E.makeApart([['a', 'b']]);
+  assert.equal(E.evaluate(topo, [{ id: 'a', level: 1 }, { id: 'b', level: 2 }, null]).score, 100);
+  assert.equal(E.evaluate(topo, [{ id: 'a', level: 1 }, null, { id: 'b', level: 2 }]).score, 0);
+});
+
+test('Keep-apart rules are respected by the planner, even for calm students', () => {
+  const students = mk([1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 3, 4]);
+  const apart = [['s0', 's1'], ['s0', 's2'], ['s4', 's5'], ['s10', 's6']];
+  for (let seed = 1; seed <= 15; seed++) {
+    const r = E.plan({ rows: 3, cols: 5, active: grid(3, 5), diagonal: true, students, locked: [], apart, seed });
+    assert.equal(r.score, 0, 'seed ' + seed);
+    assert.equal(r.counts.apart, 0);
+  }
+});
+
+test('Keep-apart works around a locked student', () => {
+  const students = mk([1, 2, 2, 2, 2]);
+  const locked = [{ cell: 0, student: { id: 'L', name: 'Locked', level: 1 } }];
+  const r = E.plan({ rows: 2, cols: 3, active: grid(2, 3), diagonal: true, students, locked, apart: [['L', 's0']], seed: 4 });
+  assert.equal(r.score, 0);
+  assert.ok(![1, 3, 4].includes(r.placement.indexOf('s0')), 's0 is not next to the locked student');
+});
